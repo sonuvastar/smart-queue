@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>My Tokens — SmartQueue</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<nav>
+  <div class="nav-inner">
+    <a href="/" class="nav-brand">Smart<span>Queue</span></a>
+    <div class="nav-links" id="nav-actions"></div>
+  </div>
+</nav>
+
+<div class="page-md">
+  <div class="flex items-center justify-between mb-6">
+    <div>
+      <h1>My Tokens</h1>
+      <p class="text-muted text-sm mt-2">Your booking history</p>
+    </div>
+    <a href="/dashboard" class="btn btn-primary btn-sm">+ New Token</a>
+  </div>
+
+  <div id="tokens-list">
+    <div style="text-align:center;padding:40px;color:var(--muted)">Loading...</div>
+  </div>
+</div>
+
+<script src="/js/app.js"></script>
+<script>
+async function loadHistory() {
+  try {
+    const tokens = await API.get('/api/queues/my/tokens');
+    const list = document.getElementById('tokens-list');
+
+    if (!tokens.length) {
+      list.innerHTML = `<div style="text-align:center;padding:60px">
+        <div style="font-size:48px;margin-bottom:12px">🎟️</div>
+        <h3>No tokens yet</h3>
+        <p class="text-muted text-sm mt-2 mb-4">Book your first token to skip the queue</p>
+        <a href="/dashboard" class="btn btn-primary">Browse Queues</a>
+      </div>`;
+      return;
+    }
+
+    const active = tokens.filter(t => t.status === 'waiting' || t.status === 'called');
+    const past = tokens.filter(t => t.status !== 'waiting' && t.status !== 'called');
+
+    let html = '';
+    if (active.length) {
+      html += `<h3 class="mb-3" style="color:var(--accent2)">Active Tokens</h3>`;
+      active.forEach(t => { html += tokenCard(t, true); });
+      html += `<div class="divider"></div>`;
+    }
+    if (past.length) {
+      html += `<h3 class="mb-3 text-muted">Past Tokens</h3>`;
+      past.forEach(t => { html += tokenCard(t, false); });
+    }
+    list.innerHTML = html;
+  } catch { document.getElementById('tokens-list').innerHTML = '<div style="color:var(--muted);padding:40px;text-align:center">Failed to load.</div>'; }
+}
+
+function tokenCard(t, isActive) {
+  return `
+  <div class="card mb-3" style="${isActive ? 'border-color:rgba(124,107,255,0.3)' : ''}">
+    <div class="flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div style="font-family:'Syne',sans-serif;font-size:1.6rem;font-weight:800;color:${isActive ? 'var(--accent2)' : 'var(--muted)'}">#${t.token_number}</div>
+        <div>
+          <div class="font-bold" style="font-size:14px">${t.queue_name}</div>
+          <div class="text-xs text-muted">${getCategoryIcon(t.category)} ${timeAgo(t.booked_at)}</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        ${statusBadge(t.status)}
+        ${isActive ? `<a href="/token?id=${t.id}" class="btn btn-primary btn-sm">Track →</a>` : ''}
+      </div>
+    </div>
+  </div>`;
+}
+
+window.addEventListener('DOMContentLoaded', async () => {
+  const user = await Auth.init();
+  if (!user) { window.location.href = '/login?redirect=/history'; return; }
+  await loadHistory();
+});
+</script>
+</body>
+</html>

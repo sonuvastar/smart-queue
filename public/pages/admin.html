@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Admin Panel — SmartQueue</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    .admin-layout { display: grid; grid-template-columns: 220px 1fr; gap: 24px; min-height: calc(100vh - 100px); }
+    .sidebar { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; height: fit-content; position: sticky; top: 76px; }
+    .sidebar-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-sm); color: var(--muted); font-size: 13px; font-weight: 500; cursor: pointer; transition: all 0.15s; margin-bottom: 2px; border: none; background: none; width: 100%; text-align: left; font-family: 'Inter', sans-serif; }
+    .sidebar-item:hover { color: var(--text); background: rgba(255,255,255,0.05); }
+    .sidebar-item.active { color: var(--accent2); background: var(--accent-glow); }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    /* Queue management cards */
+    .q-admin-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; margin-bottom: 14px; }
+    .q-admin-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .counter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-top: 12px; }
+    .counter-card { background: var(--bg3); border: 1px solid var(--border2); border-radius: var(--radius-sm); padding: 14px; text-align: center; }
+    .counter-num { font-family: 'Syne', sans-serif; font-size: 2rem; font-weight: 800; color: var(--blue); margin-bottom: 4px; }
+    .token-table-wrap { max-height: 320px; overflow-y: auto; border-radius: var(--radius-sm); border: 1px solid var(--border); margin-top: 10px; }
+
+    /* Analytics */
+    .analytics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin-bottom: 28px; }
+
+    @media (max-width: 700px) {
+      .admin-layout { grid-template-columns: 1fr; }
+      .sidebar { position: static; display: flex; overflow-x: auto; gap: 4px; padding: 10px; }
+      .sidebar-item { flex-shrink: 0; }
+    }
+  </style>
+</head>
+<body>
+<nav>
+  <div class="nav-inner">
+    <a href="/" class="nav-brand">Smart<span>Queue</span></a>
+    <div class="nav-links" id="nav-actions"></div>
+  </div>
+</nav>
+
+<div class="page">
+  <div class="flex items-center justify-between mb-6">
+    <div><h1>Admin Panel</h1><p class="text-muted text-sm mt-2">Manage queues, counters and tokens</p></div>
+  </div>
+
+  <div class="admin-layout">
+    <!-- Sidebar -->
+    <div class="sidebar">
+      <button class="sidebar-item active" onclick="switchTab('queues', this)">🗂 Queues</button>
+      <button class="sidebar-item" onclick="switchTab('analytics', this)">📊 Analytics</button>
+      <button class="sidebar-item" onclick="switchTab('create', this)">＋ Create Queue</button>
+    </div>
+
+    <!-- Main content -->
+    <div>
+      <!-- QUEUES TAB -->
+      <div class="tab-content active" id="tab-queues">
+        <div class="flex items-center justify-between mb-4">
+          <h3>All Queues</h3>
+          <button class="btn btn-secondary btn-sm" onclick="loadQueues()">↻ Refresh</button>
+        </div>
+        <div id="queues-list"><div class="text-muted text-sm">Loading...</div></div>
+      </div>
+
+      <!-- ANALYTICS TAB -->
+      <div class="tab-content" id="tab-analytics">
+        <h3 class="mb-4">Overview Analytics</h3>
+        <div class="analytics-grid" id="analytics-cards"></div>
+        <h3 class="mb-3">Queue Breakdown</h3>
+        <div class="table-wrap" id="analytics-table"></div>
+      </div>
+
+      <!-- CREATE QUEUE TAB -->
+      <div class="tab-content" id="tab-create">
+        <div class="card" style="max-width:480px">
+          <h3 class="mb-4">Create New Queue</h3>
+          <div id="create-error" class="alert alert-error hidden"></div>
+          <div id="create-success" class="alert alert-success hidden"></div>
+          <div class="form-group"><label>Queue Name *</label><input type="text" id="q-name" placeholder="e.g. Hospital OPD Block B"></div>
+          <div class="form-group"><label>Description</label><input type="text" id="q-desc" placeholder="e.g. Outpatient general consultation"></div>
+          <div class="form-group">
+            <label>Category</label>
+            <select id="q-cat">
+              <option value="general">General</option>
+              <option value="hospital">Hospital</option>
+              <option value="bank">Bank</option>
+              <option value="food">Food Court</option>
+              <option value="government">Government</option>
+            </select>
+          </div>
+          <div class="form-group"><label>Average service time (minutes)</label><input type="number" id="q-avg" value="5" min="1" max="60"></div>
+          <button class="btn btn-primary btn-full" id="create-btn" onclick="createQueue()">Create Queue</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Token list modal -->
+<div class="modal-backdrop" id="tokens-modal">
+  <div class="modal" style="max-width:640px">
+    <div class="flex items-center justify-between mb-3">
+      <h3 id="tokens-modal-title">Waiting Tokens</h3>
+      <button onclick="document.getElementById('tokens-modal').classList.remove('open')" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:18px">✕</button>
+    </div>
+    <div id="tokens-modal-body"></div>
+  </div>
+</div>
+
+<script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+<script src="/js/app.js"></script>
+<script>
+let socket;
+
+function switchTab(name, el) {
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.sidebar-item').forEach(s => s.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  el.classList.add('active');
+  if (name === 'queues') loadQueues();
+  if (name === 'analytics') loadAnalytics();
+}
+
+// ── QUEUES ──────────────────────────────────────────
+async function loadQueues() {
+  try {
+    const queues = await API.get('/api/admin/queues');
+    const list = document.getElementById('queues-list');
+    if (!queues.length) { list.innerHTML = '<div class="text-muted text-sm">No queues yet. Create one!</div>'; return; }
+
+    list.innerHTML = queues.map(q => `
+    <div class="q-admin-card">
+      <div class="q-admin-header">
+        <div class="flex items-center gap-3">
+          <div class="queue-icon cat-${q.category}" style="width:36px;height:36px;font-size:16px">${getCategoryIcon(q.category)}</div>
+          <div>
+            <div class="font-bold">${q.name}</div>
+            <div class="text-xs text-muted">${q.description || ''} · ${q.counter_count} counters</div>
+          </div>
+        </div>
+        <div class="flex gap-2 items-center">
+          ${statusBadge(q.status)}
+          <select onchange="changeQueueStatus(${q.id}, this.value)" style="background:var(--bg3);border:1px solid var(--border2);color:var(--text);padding:4px 8px;border-radius:6px;font-size:12px">
+            <option value="open" ${q.status==='open'?'selected':''}>Open</option>
+            <option value="paused" ${q.status==='paused'?'selected':''}>Paused</option>
+            <option value="closed" ${q.status==='closed'?'selected':''}>Closed</option>
+          </select>
+          <button class="btn btn-danger btn-sm" onclick="deleteQueue(${q.id}, '${q.name}')">Delete</button>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:16px;font-size:13px;color:var(--muted);margin-bottom:12px">
+        <span>⏳ <strong style="color:var(--text)">${q.waiting_count}</strong> waiting</span>
+        <span>✅ <strong style="color:var(--text)">${q.served_today}</strong> served</span>
+        <span>⏱ <strong style="color:var(--text)">${q.avg_service_time}min</strong> avg</span>
+        <button class="btn btn-secondary btn-sm" onclick="viewTokens(${q.id}, '${q.name}')">View Tokens</button>
+      </div>
+
+      <div id="counters-${q.id}" class="counter-grid">Loading counters...</div>
+    </div>`).join('');
+
+    queues.forEach(q => loadCounters(q.id));
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function loadCounters(queueId) {
+  try {
+    const q = await API.get(`/api/queues/${queueId}`);
+    const wrap = document.getElementById(`counters-${queueId}`);
+    if (!wrap) return;
+    wrap.innerHTML = q.counters.map(c => `
+      <div class="counter-card">
+        <div class="counter-num">#${c.current_token || '—'}</div>
+        <div class="text-sm font-bold" style="margin-bottom:4px">${c.name}</div>
+        <div style="margin-bottom:10px">${statusBadge(c.status)}</div>
+        <button class="btn btn-success btn-sm btn-full" onclick="callNext(${c.id})" ${q.status !== 'open' ? 'disabled' : ''}>
+          📢 Call Next
+        </button>
+        <select onchange="changeCounterStatus(${c.id}, this.value)" style="background:var(--bg3);border:1px solid var(--border2);color:var(--text);padding:4px;border-radius:6px;font-size:11px;width:100%;margin-top:6px">
+          <option value="active" ${c.status==='active'?'selected':''}>Active</option>
+          <option value="inactive" ${c.status==='inactive'?'selected':''}>Inactive</option>
+        </select>
+      </div>`).join('');
+  } catch {}
+}
+
+async function callNext(counterId) {
+  try {
+    const res = await API.post(`/api/admin/counters/${counterId}/call-next`, {});
+    if (res.token) {
+      toast(`📢 Called Token #${res.token.token_number} — ${res.token.user_name}`, 'success');
+    } else {
+      toast('No more waiting tokens', 'success');
+    }
+    loadQueues();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function changeQueueStatus(id, status) {
+  try {
+    await API.put(`/api/admin/queues/${id}/status`, { status });
+    toast('Status updated to: ' + status, 'success');
+    loadQueues();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function changeCounterStatus(id, status) {
+  try { await API.put(`/api/admin/counters/${id}/status`, { status }); } catch {}
+}
+
+async function deleteQueue(id, name) {
+  if (!confirm(`Delete queue "${name}"? All tokens will also be deleted.`)) return;
+  try {
+    await API.del(`/api/admin/queues/${id}`);
+    toast('Queue deleted', 'success');
+    loadQueues();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function viewTokens(queueId, queueName) {
+  document.getElementById('tokens-modal-title').textContent = queueName + ' — Waiting Tokens';
+  document.getElementById('tokens-modal-body').innerHTML = '<div class="text-muted text-sm">Loading...</div>';
+  document.getElementById('tokens-modal').classList.add('open');
+
+  try {
+    const tokens = await API.get(`/api/admin/queues/${queueId}/tokens`);
+    if (!tokens.length) {
+      document.getElementById('tokens-modal-body').innerHTML = '<div class="text-muted text-sm">No active tokens.</div>';
+      return;
+    }
+    document.getElementById('tokens-modal-body').innerHTML = `
+    <div class="token-table-wrap">
+      <table>
+        <thead><tr><th>#</th><th>Name</th><th>Phone</th><th>Status</th><th>Booked</th></tr></thead>
+        <tbody>${tokens.map(t => `
+          <tr>
+            <td style="font-family:'Syne',sans-serif;font-weight:700;color:var(--accent2)">#${t.token_number}</td>
+            <td>${t.user_name}</td>
+            <td class="text-muted">${t.phone || '—'}</td>
+            <td>${statusBadge(t.status)}</td>
+            <td class="text-muted text-xs">${timeAgo(t.booked_at)}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+  } catch { document.getElementById('tokens-modal-body').innerHTML = '<div class="text-muted">Failed to load.</div>'; }
+}
+
+// ── ANALYTICS ──────────────────────────────────────
+async function loadAnalytics() {
+  try {
+    const a = await API.get('/api/admin/analytics');
+    document.getElementById('analytics-cards').innerHTML = `
+      <div class="stat-card"><div class="stat-label">Total Tokens</div><div class="stat-value">${a.totalTokens}</div></div>
+      <div class="stat-card"><div class="stat-label">Served Today</div><div class="stat-value" style="color:var(--green)">${a.servedToday}</div></div>
+      <div class="stat-card"><div class="stat-label">Currently Waiting</div><div class="stat-value" style="color:var(--amber)">${a.waiting}</div></div>
+      <div class="stat-card"><div class="stat-label">Avg Wait (min)</div><div class="stat-value" style="color:var(--accent2)">${a.avgWait}</div></div>
+      <div class="stat-card"><div class="stat-label">Total Users</div><div class="stat-value">${a.totalUsers}</div></div>
+      <div class="stat-card"><div class="stat-label">Cancelled</div><div class="stat-value" style="color:var(--red)">${a.noShows}</div></div>
+    `;
+    document.getElementById('analytics-table').innerHTML = `
+      <table>
+        <thead><tr><th>Queue</th><th>Category</th><th>Waiting</th><th>Served</th><th>Status</th></tr></thead>
+        <tbody>${a.queueStats.map(q => `
+          <tr>
+            <td class="font-bold">${q.name}</td>
+            <td>${getCategoryIcon(q.category)} ${q.category}</td>
+            <td style="color:var(--amber)">${q.waiting}</td>
+            <td style="color:var(--green)">${q.served}</td>
+            <td>${statusBadge(q.status)}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>`;
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// ── CREATE QUEUE ──────────────────────────────────
+async function createQueue() {
+  const name = document.getElementById('q-name').value.trim();
+  const desc = document.getElementById('q-desc').value.trim();
+  const cat = document.getElementById('q-cat').value;
+  const avg = parseInt(document.getElementById('q-avg').value) || 5;
+  const btn = document.getElementById('create-btn');
+
+  if (!name) { document.getElementById('create-error').textContent = 'Queue name is required'; document.getElementById('create-error').classList.remove('hidden'); return; }
+
+  btn.disabled = true; btn.innerHTML = '<div class="spinner"></div>';
+  document.getElementById('create-error').classList.add('hidden');
+
+  try {
+    await API.post('/api/admin/queues', { name, description: desc, category: cat, avg_service_time: avg });
+    document.getElementById('create-success').textContent = `Queue "${name}" created with 2 counters!`;
+    document.getElementById('create-success').classList.remove('hidden');
+    document.getElementById('q-name').value = '';
+    document.getElementById('q-desc').value = '';
+    setTimeout(() => { switchTab('queues', document.querySelector('.sidebar-item')); }, 1500);
+  } catch (e) {
+    document.getElementById('create-error').textContent = e.message;
+    document.getElementById('create-error').classList.remove('hidden');
+  } finally { btn.disabled = false; btn.textContent = 'Create Queue'; }
+}
+
+window.addEventListener('DOMContentLoaded', async () => {
+  const user = await Auth.init();
+  if (!user || user.role !== 'admin') { window.location.href = '/login'; return; }
+  loadQueues();
+
+  socket = io();
+  socket.on('token_called', () => loadQueues());
+  socket.on('queue_update', () => loadQueues());
+});
+
+document.getElementById('tokens-modal').addEventListener('click', e => { if (e.target === e.currentTarget) e.target.classList.remove('open'); });
+</script>
+</body>
+</html>

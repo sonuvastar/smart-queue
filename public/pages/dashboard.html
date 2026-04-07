@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Browse Queues — SmartQueue</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    .search-bar { background: var(--card); border: 1px solid var(--border2); border-radius: var(--radius); padding: 12px 16px; display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
+    .search-bar input { background: none; border: none; flex: 1; color: var(--text); font-size: 14px; outline: none; }
+    .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+    .filter-btn { padding: 5px 14px; border-radius: 20px; font-size: 12px; font-weight: 500; border: 1px solid var(--border2); background: none; color: var(--muted); cursor: pointer; transition: all 0.15s; font-family: 'Inter', sans-serif; }
+    .filter-btn.active, .filter-btn:hover { background: var(--accent-glow); color: var(--accent2); border-color: rgba(124,107,255,0.3); }
+    .queue-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+    .q-meta { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+    .q-stat { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+
+    /* Modal */
+    .book-info { background: var(--bg3); border-radius: var(--radius-sm); padding: 16px; margin: 16px 0; }
+    .book-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; font-size: 13px; }
+    .book-row:not(:last-child) { border-bottom: 1px solid var(--border); }
+    .book-row .val { font-weight: 600; color: var(--accent2); }
+  </style>
+</head>
+<body>
+<nav>
+  <div class="nav-inner">
+    <a href="/" class="nav-brand">Smart<span>Queue</span></a>
+    <div class="nav-links" id="nav-actions"></div>
+  </div>
+</nav>
+
+<div class="page">
+  <div class="flex items-center justify-between mb-6">
+    <div>
+      <h1>Available Queues</h1>
+      <p class="text-muted text-sm mt-2">Book a token and skip the physical wait</p>
+    </div>
+    <div id="active-token-banner" class="hidden"></div>
+  </div>
+
+  <div class="search-bar">
+    <span style="color:var(--muted)">🔍</span>
+    <input type="text" id="search" placeholder="Search hospitals, banks, food courts..." oninput="filterQueues()">
+  </div>
+
+  <div class="filters">
+    <button class="filter-btn active" onclick="setFilter('all', this)">All</button>
+    <button class="filter-btn" onclick="setFilter('hospital', this)">🏥 Hospital</button>
+    <button class="filter-btn" onclick="setFilter('bank', this)">🏦 Bank</button>
+    <button class="filter-btn" onclick="setFilter('food', this)">🍔 Food</button>
+    <button class="filter-btn" onclick="setFilter('general', this)">🏢 General</button>
+  </div>
+
+  <div id="queue-grid" class="queue-grid">
+    <div style="color:var(--muted);padding:40px;text-align:center;grid-column:1/-1">Loading queues...</div>
+  </div>
+</div>
+
+<!-- Book Modal -->
+<div class="modal-backdrop" id="book-modal">
+  <div class="modal">
+    <div class="flex items-center justify-between mb-4">
+      <h3 id="modal-title">Book Token</h3>
+      <button onclick="closeModal()" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:18px">✕</button>
+    </div>
+    <div class="book-info">
+      <div class="book-row"><span>Queue</span><span class="val" id="m-queue-name">—</span></div>
+      <div class="book-row"><span>People waiting</span><span class="val" id="m-waiting">—</span></div>
+      <div class="book-row"><span>Your position</span><span class="val" id="m-position">—</span></div>
+      <div class="book-row"><span>Est. wait time</span><span class="val" id="m-wait">—</span></div>
+    </div>
+    <p class="text-sm text-muted mb-4">You'll receive an email confirmation and SMS when your turn is near.</p>
+    <div id="modal-error" class="alert alert-error hidden"></div>
+    <div style="display:flex;gap:10px">
+      <button class="btn btn-secondary" style="flex:1" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" style="flex:1" id="confirm-btn" onclick="confirmBook()">Confirm Booking</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+<script src="/js/app.js"></script>
+<script>
+let allQueues = [];
+let activeFilter = 'all';
+let selectedQueueId = null;
+let socket;
+
+async function loadQueues() {
+  try {
+    allQueues = await API.get('/api/queues');
+    renderQueues();
+  } catch { document.getElementById('queue-grid').innerHTML = '<div style="color:var(--muted);padding:40px;text-align:center;grid-column:1/-1">Failed to load queues.</div>'; }
+}
+
+function renderQueues() {
+  const search = document.getElementById('search').value.toLowerCase();
+  const filtered = allQueues.filter(q => {
+    const matchCat = activeFilter === 'all' || q.category === activeFilter;
+    const matchSearch = q.name.toLowerCase().includes(search) || (q.description || '').toLowerCase().includes(search);
+    return matchCat && matchSearch;
+  });
+
+  if (!filtered.length) {
+    document.getElementById('queue-grid').innerHTML = '<div style="color:var(--muted);padding:40px;text-align:center;grid-column:1/-1">No queues found.</div>';
+    return;
+  }
+
+  document.getElementById('queue-grid').innerHTML = filtered.map(q => {
+    const waitMin = q.waiting_count && q.active_counters ? Math.ceil((q.waiting_count / q.active_counters) * q.avg_service_time) : 0;
+    return `
+    <div class="queue-card" onclick="openBookModal(${q.id})">
+      <div class="queue-icon cat-${q.category}">${getCategoryIcon(q.category)}</div>
+      <h3 style="margin-bottom:4px">${q.name}</h3>
+      <p class="text-sm text-muted">${q.description || ''}</p>
+      <div class="q-meta">
+        <div style="display:flex;gap:10px">
+          <div class="q-stat"><div class="pulse-dot"></div>${q.waiting_count} waiting</div>
+          <div class="q-stat">⏱ ~${waitMin || q.avg_service_time}m</div>
+        </div>
+        ${statusBadge(q.status)}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function setFilter(cat, el) {
+  activeFilter = cat;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  renderQueues();
+}
+
+function filterQueues() { renderQueues(); }
+
+async function openBookModal(queueId) {
+  if (!Auth.user) { window.location.href = '/login?redirect=/dashboard'; return; }
+  const q = allQueues.find(x => x.id === queueId);
+  if (!q || q.status !== 'open') { toast('This queue is currently ' + q.status, 'error'); return; }
+
+  selectedQueueId = queueId;
+  const pos = (q.waiting_count || 0) + 1;
+  const wait = Math.ceil((pos / (q.active_counters || 1)) * q.avg_service_time);
+
+  document.getElementById('m-queue-name').textContent = q.name;
+  document.getElementById('m-waiting').textContent = q.waiting_count;
+  document.getElementById('m-position').textContent = '#' + pos;
+  document.getElementById('m-wait').textContent = '~' + wait + ' minutes';
+  document.getElementById('modal-title').textContent = 'Book Token — ' + q.name;
+  document.getElementById('modal-error').classList.add('hidden');
+  document.getElementById('book-modal').classList.add('open');
+}
+
+function closeModal() { document.getElementById('book-modal').classList.remove('open'); selectedQueueId = null; }
+
+async function confirmBook() {
+  const btn = document.getElementById('confirm-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<div class="spinner"></div>';
+
+  try {
+    const res = await API.post(`/api/queues/${selectedQueueId}/book`, {});
+    closeModal();
+    toast(`Token #${res.token_number} booked! Position: ${res.position}`, 'success');
+    setTimeout(() => window.location.href = `/token?id=${res.token_id}`, 1200);
+  } catch (e) {
+    document.getElementById('modal-error').textContent = e.message;
+    document.getElementById('modal-error').classList.remove('hidden');
+    btn.disabled = false;
+    btn.textContent = 'Confirm Booking';
+  }
+}
+
+// Real-time queue updates via socket
+function initSocket() {
+  socket = io();
+  allQueues.forEach(q => socket.emit('join_queue', q.id));
+  socket.on('queue_update', () => { loadQueues(); });
+}
+
+window.addEventListener('DOMContentLoaded', async () => {
+  await loadQueues();
+  initSocket();
+  // Check if user has active token
+  try {
+    const tokens = await API.get('/api/queues/my/tokens');
+    const active = tokens.find(t => t.status === 'waiting' || t.status === 'called');
+    if (active) {
+      document.getElementById('active-token-banner').innerHTML = `
+        <a href="/token?id=${active.id}" class="btn btn-secondary btn-sm">📍 Track Token #${active.token_number} →</a>`;
+      document.getElementById('active-token-banner').classList.remove('hidden');
+    }
+  } catch {}
+});
+
+document.getElementById('book-modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
+</script>
+</body>
+</html>

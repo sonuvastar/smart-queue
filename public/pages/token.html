@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Track Token — SmartQueue</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    .info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 24px; }
+    .info-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; text-align: center; }
+    .info-card .num { font-family: 'Syne', sans-serif; font-size: 2.2rem; font-weight: 800; }
+    .info-card .lbl { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .queue-bar { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; margin-bottom: 24px; }
+    .bar-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .token-row { display: flex; align-items: center; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+    .token-chip { flex-shrink: 0; width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; border: 1px solid var(--border); font-family: 'Syne', sans-serif; }
+    .tc-served { background: var(--green-bg); border-color: rgba(34,197,94,0.2); color: var(--green); }
+    .tc-current { background: var(--blue-bg); border-color: rgba(59,130,246,0.3); color: var(--blue); box-shadow: 0 0 14px rgba(59,130,246,0.25); }
+    .tc-yours { background: var(--accent-glow); border-color: rgba(124,107,255,0.4); color: var(--accent2); box-shadow: 0 0 14px rgba(124,107,255,0.3); }
+    .tc-waiting { background: var(--bg3); color: var(--muted); }
+    .update-pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--green); animation: pulse 1.5s infinite; }
+    .cancel-section { margin-top: 24px; text-align: center; }
+    .status-banner { padding: 18px; border-radius: var(--radius); text-align: center; margin-bottom: 20px; }
+    .banner-called { background: var(--blue-bg); border: 1px solid rgba(59,130,246,0.3); }
+    .banner-served { background: var(--green-bg); border: 1px solid rgba(34,197,94,0.2); }
+    .banner-cancelled { background: var(--red-bg); border: 1px solid rgba(239,68,68,0.2); }
+  </style>
+</head>
+<body>
+<nav>
+  <div class="nav-inner">
+    <a href="/" class="nav-brand">Smart<span>Queue</span></a>
+    <div class="nav-links" id="nav-actions"></div>
+  </div>
+</nav>
+
+<div class="page-md">
+  <div id="loading" style="text-align:center;padding:60px;color:var(--muted)">
+    <div class="spinner" style="margin:0 auto 12px;width:28px;height:28px"></div>
+    Loading your token...
+  </div>
+
+  <div id="token-content" class="hidden">
+    <!-- Status banner for called/served/cancelled -->
+    <div id="status-banner" class="hidden"></div>
+
+    <!-- Token hero -->
+    <div class="token-hero">
+      <div class="token-label" id="queue-name-label">Loading...</div>
+      <div class="token-num" id="token-num">—</div>
+      <div style="margin-top:8px;position:relative" id="status-badge-wrap"></div>
+    </div>
+
+    <!-- Stats -->
+    <div class="info-grid">
+      <div class="info-card">
+        <div class="num" id="stat-position" style="color:var(--amber)">—</div>
+        <div class="lbl">Position in queue</div>
+      </div>
+      <div class="info-card">
+        <div class="num" id="stat-wait" style="color:var(--accent2)">—</div>
+        <div class="lbl">Minutes remaining</div>
+      </div>
+      <div class="info-card">
+        <div class="num" id="stat-now-serving" style="color:var(--green)">—</div>
+        <div class="lbl">Now serving</div>
+      </div>
+    </div>
+
+    <!-- Progress -->
+    <div class="queue-bar">
+      <div class="bar-header">
+        <span class="text-sm font-bold">Queue Progress</span>
+        <div style="display:flex;align-items:center;gap:6px">
+          <div class="update-pulse"></div>
+          <span class="text-xs text-muted">Live updates</span>
+        </div>
+      </div>
+      <div class="progress-wrap">
+        <div class="progress-bar"><div class="progress-fill" id="progress-fill" style="width:0%"></div></div>
+        <div class="flex justify-between mt-2">
+          <span class="text-xs text-muted">Served: <strong id="served-count">0</strong></span>
+          <span class="text-xs text-muted">Waiting: <strong id="waiting-count">0</strong></span>
+        </div>
+      </div>
+      <div class="token-row mt-3" id="token-row">
+        <!-- Token chips rendered here -->
+      </div>
+    </div>
+
+    <!-- Last updated -->
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+      <span class="text-xs text-muted">Last updated: <span id="last-updated">just now</span></span>
+      <button class="btn btn-secondary btn-sm" onclick="refreshToken()">↻ Refresh</button>
+    </div>
+
+    <!-- Cancel -->
+    <div class="cancel-section" id="cancel-section">
+      <button class="btn btn-danger btn-sm" onclick="cancelToken()">Cancel my token</button>
+      <p class="text-xs text-muted mt-2">Cancellation is permanent</p>
+    </div>
+  </div>
+
+  <div id="error-view" class="hidden" style="text-align:center;padding:60px">
+    <div style="font-size:48px;margin-bottom:12px">🔍</div>
+    <h3>Token not found</h3>
+    <p class="text-muted text-sm mt-2 mb-4">This token doesn't exist or doesn't belong to your account.</p>
+    <a href="/dashboard" class="btn btn-primary">Browse Queues</a>
+  </div>
+</div>
+
+<script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+<script src="/js/app.js"></script>
+<script>
+let tokenData = null;
+let socket;
+const tokenId = new URLSearchParams(window.location.search).get('id');
+
+async function loadToken() {
+  if (!tokenId) { showError(); return; }
+  try {
+    tokenData = await API.get(`/api/queues/token/${tokenId}`);
+    renderToken();
+    document.getElementById('loading').classList.add('hidden');
+    document.getElementById('token-content').classList.remove('hidden');
+  } catch {
+    document.getElementById('loading').classList.add('hidden');
+    showError();
+  }
+}
+
+function renderToken() {
+  const t = tokenData;
+  document.getElementById('token-num').textContent = '#' + t.token_number;
+  document.getElementById('queue-name-label').textContent = t.queue_name;
+  document.getElementById('status-badge-wrap').innerHTML = statusBadge(t.status);
+  document.getElementById('last-updated').textContent = 'just now';
+
+  const isActive = t.status === 'waiting' || t.status === 'called';
+
+  // Status-specific banners
+  const banner = document.getElementById('status-banner');
+  if (t.status === 'called') {
+    banner.className = 'status-banner banner-called';
+    banner.innerHTML = `<div style="font-size:28px;margin-bottom:6px">📢</div><h3 style="color:var(--blue)">Your token is being called!</h3><p class="text-sm" style="color:var(--muted);margin-top:4px">Please proceed to <strong>${t.counter_name || 'the counter'}</strong> immediately!</p>`;
+    banner.classList.remove('hidden');
+  } else if (t.status === 'served') {
+    banner.className = 'status-banner banner-served';
+    banner.innerHTML = `<div style="font-size:28px;margin-bottom:6px">✅</div><h3 style="color:var(--green)">You've been served!</h3><p class="text-sm" style="color:var(--muted);margin-top:4px">Thank you for using SmartQueue.</p>`;
+    banner.classList.remove('hidden');
+  } else if (t.status === 'cancelled') {
+    banner.className = 'status-banner banner-cancelled';
+    banner.innerHTML = `<div style="font-size:28px;margin-bottom:6px">✖</div><h3 style="color:var(--red)">Token Cancelled</h3>`;
+    banner.classList.remove('hidden');
+  } else { banner.classList.add('hidden'); }
+
+  // Stats
+  document.getElementById('stat-position').textContent = isActive ? t.position : '—';
+  document.getElementById('stat-wait').textContent = isActive ? '~' + t.estimated_wait : '—';
+  document.getElementById('stat-now-serving').textContent = t.last_served ? '#' + t.last_served : '—';
+
+  // Progress bar
+  const total = t.token_number;
+  const pct = total > 0 ? Math.min(100, Math.round((t.last_served / total) * 100)) : 0;
+  document.getElementById('progress-fill').style.width = pct + '%';
+  document.getElementById('served-count').textContent = t.last_served || 0;
+  document.getElementById('waiting-count').textContent = Math.max(0, t.position - 1);
+
+  // Token chips (show window around current)
+  const chips = [];
+  const start = Math.max(1, t.last_served - 1);
+  const end = Math.min(t.token_number + 5, t.last_served + 10);
+  for (let i = start; i <= end; i++) {
+    let cls = 'tc-waiting';
+    if (i <= t.last_served) cls = 'tc-served';
+    else if (i === t.last_served + 1) cls = 'tc-current';
+    if (i === t.token_number) cls = cls === 'tc-current' ? 'tc-current' : 'tc-yours';
+    chips.push(`<div class="token-chip ${cls}" title="Token #${i}">${i}</div>`);
+  }
+  document.getElementById('token-row').innerHTML = chips.join('');
+
+  // Hide cancel if not waiting
+  if (t.status !== 'waiting') document.getElementById('cancel-section').classList.add('hidden');
+}
+
+function showError() {
+  document.getElementById('error-view').classList.remove('hidden');
+  document.getElementById('token-content').classList.add('hidden');
+}
+
+async function refreshToken() {
+  try {
+    tokenData = await API.get(`/api/queues/token/${tokenId}`);
+    renderToken();
+    toast('Updated!', 'success');
+  } catch {}
+}
+
+async function cancelToken() {
+  if (!confirm('Cancel your token? This cannot be undone.')) return;
+  try {
+    await API.del(`/api/queues/token/${tokenId}`);
+    toast('Token cancelled', 'success');
+    setTimeout(() => window.location.href = '/dashboard', 1000);
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function initSocket() {
+  if (!tokenData) return;
+  socket = io();
+  socket.emit('join_queue', tokenData.queue_id);
+  socket.on('token_called', (data) => {
+    if (data.token_number === tokenData.token_number) {
+      toast('📢 Your token is being called! Go to the counter!', 'success');
+    }
+    refreshToken();
+  });
+  socket.on('queue_update', () => refreshToken());
+}
+
+window.addEventListener('DOMContentLoaded', async () => {
+  const user = await Auth.init();
+  if (!user) { window.location.href = '/login?redirect=/token?id=' + tokenId; return; }
+  await loadToken();
+  if (tokenData) initSocket();
+
+  // Auto-refresh every 30s
+  setInterval(refreshToken, 30000);
+});
+</script>
+</body>
+</html>

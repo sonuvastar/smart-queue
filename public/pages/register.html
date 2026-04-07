@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Create Account — SmartQueue</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    .auth-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 80px 20px 40px; }
+    .auth-card { background: var(--card); border: 1px solid var(--border2); border-radius: 20px; padding: 36px; width: 100%; max-width: 440px; }
+    .auth-logo { text-align: center; margin-bottom: 28px; }
+    .auth-logo a { font-family: 'Syne', sans-serif; font-size: 1.4rem; font-weight: 800; text-decoration: none; color: var(--text); }
+    .auth-logo a span { color: var(--accent); }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  </style>
+</head>
+<body>
+<nav>
+  <div class="nav-inner">
+    <a href="/" class="nav-brand">Smart<span>Queue</span></a>
+    <div class="nav-links" id="nav-actions"></div>
+  </div>
+</nav>
+
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-logo"><a href="/">Smart<span>Queue</span></a></div>
+    <h2 style="text-align:center;margin-bottom:4px">Create your account</h2>
+    <p style="text-align:center;color:var(--muted);font-size:13px;margin-bottom:28px">Start skipping queues today</p>
+
+    <div id="error-box" class="alert alert-error hidden"></div>
+
+    <div class="row-2">
+      <div class="form-group"><label>First name</label><input type="text" id="fname" placeholder="Arjun"></div>
+      <div class="form-group"><label>Last name</label><input type="text" id="lname" placeholder="Sharma"></div>
+    </div>
+    <div class="form-group">
+      <label>Email address</label>
+      <input type="email" id="email" placeholder="you@example.com" autocomplete="email">
+    </div>
+    <div class="form-group">
+      <label>Phone number <span style="color:var(--muted);font-size:11px">(for SMS alerts)</span></label>
+      <input type="tel" id="phone" placeholder="+91 98765 43210">
+    </div>
+    <div class="form-group">
+      <label>Password</label>
+      <input type="password" id="password" placeholder="At least 6 characters">
+    </div>
+
+    <button class="btn btn-primary btn-full btn-lg mt-2" id="reg-btn" onclick="register()">
+      Create Account
+    </button>
+
+    <div style="text-align:center;font-size:13px;color:var(--muted);margin-top:20px">
+      Already have an account? <a href="/login" style="color:var(--accent2)">Sign in</a>
+    </div>
+  </div>
+</div>
+
+<script src="/js/app.js"></script>
+<script>
+async function register() {
+  const fname = document.getElementById('fname').value.trim();
+  const lname = document.getElementById('lname').value.trim();
+  const email = document.getElementById('email').value.trim();
+  const phone = document.getElementById('phone').value.trim();
+  const password = document.getElementById('password').value;
+  const btn = document.getElementById('reg-btn');
+
+  if (!fname || !email || !password) { showError('Please fill all required fields'); return; }
+
+  btn.disabled = true;
+  btn.innerHTML = '<div class="spinner"></div> Creating account...';
+  document.getElementById('error-box').classList.add('hidden');
+
+  try {
+    await API.post('/api/auth/register', { name: `${fname} ${lname}`.trim(), email, phone, password });
+    window.location.href = '/dashboard';
+  } catch (e) {
+    showError(e.message);
+    btn.disabled = false;
+    btn.textContent = 'Create Account';
+  }
+}
+
+function showError(msg) {
+  const box = document.getElementById('error-box');
+  box.textContent = msg;
+  box.classList.remove('hidden');
+}
+document.getElementById('password').addEventListener('keypress', e => { if (e.key === 'Enter') register(); });
+</script>
+</body>
+</html>
